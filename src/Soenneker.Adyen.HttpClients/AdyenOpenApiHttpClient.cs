@@ -14,6 +14,8 @@ namespace Soenneker.Adyen.HttpClients;
 /// <inheritdoc cref="IAdyenOpenApiHttpClient" />
 public sealed class AdyenOpenApiHttpClient : IAdyenOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(AdyenOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class AdyenOpenApiHttpClient : IAdyenOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(AdyenOpenApiHttpClient), (config: _config, baseUrl: _config["Adyen:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Adyen:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Adyen:ApiKey");
             string authHeaderName = state.config["Adyen:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class AdyenOpenApiHttpClient : IAdyenOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(AdyenOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(AdyenOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
