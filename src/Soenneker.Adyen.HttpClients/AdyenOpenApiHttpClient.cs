@@ -14,12 +14,17 @@ namespace Soenneker.Adyen.HttpClients;
 /// <inheritdoc cref="IAdyenOpenApiHttpClient" />
 public sealed class AdyenOpenApiHttpClient : IAdyenOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(AdyenOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(AdyenOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://cal-test.adyen.com/cal/services/Account/v3";
+    private static readonly Uri _prodBaseAddress = new("https://cal-test.adyen.com/cal/services/Account/v3");
 
     public AdyenOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class AdyenOpenApiHttpClient : IAdyenOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Adyen:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Adyen:ApiKey");
-            string authHeaderName = state.config["Adyen:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Adyen:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Adyen:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Adyen:ApiKey");
+            string authHeaderName = config["Adyen:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Adyen:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
